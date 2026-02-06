@@ -1,0 +1,7 @@
+{
+  "name": "jusawi",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "bun run server.ts"
+  }
+}

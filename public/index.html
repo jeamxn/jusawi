@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>주사위</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #1a1a2e;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #eee;
+      gap: 32px;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      color: #aaa;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #e74c3c;
+      transition: background 0.3s;
+    }
+
+    .dot.connected { background: #2ecc71; }
+
+    .dice-container {
+      perspective: 600px;
+    }
+
+    .dice {
+      width: 120px;
+      height: 120px;
+      background: #fff;
+      border-radius: 16px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      padding: 16px;
+      gap: 4px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+      transition: transform 0.1s;
+    }
+
+    .dice.rolling {
+      animation: roll 0.5s ease-out;
+    }
+
+    @keyframes roll {
+      0%   { transform: rotateX(0deg) rotateZ(0deg) scale(1); }
+      20%  { transform: rotateX(120deg) rotateZ(80deg) scale(0.9); }
+      40%  { transform: rotateX(240deg) rotateZ(160deg) scale(0.85); }
+      60%  { transform: rotateX(360deg) rotateZ(240deg) scale(0.9); }
+      80%  { transform: rotateX(480deg) rotateZ(320deg) scale(0.95); }
+      100% { transform: rotateX(360deg) rotateZ(360deg) scale(1); }
+    }
+
+    .pip {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: transparent;
+    }
+
+    .pip.visible {
+      background: #1a1a2e;
+    }
+
+    /* 주사위 면 배치:
+       그리드 위치 (1~9):
+       1 2 3
+       4 5 6
+       7 8 9
+    */
+
+    button {
+      padding: 16px 48px;
+      font-size: 18px;
+      font-weight: 600;
+      border: none;
+      border-radius: 12px;
+      background: #e94560;
+      color: #fff;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button:hover { background: #c0392b; }
+    button:active { transform: scale(0.96); }
+    button:disabled {
+      background: #555;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .value-display {
+      font-size: 48px;
+      font-weight: 700;
+      min-height: 58px;
+    }
+
+    .message {
+      font-size: 14px;
+      color: #888;
+      min-height: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div class="status">
+    <span class="dot" id="dot"></span>
+    <span id="clientCount">연결 중...</span>
+  </div>
+
+  <div class="dice-container">
+    <div class="dice" id="dice">
+      <span class="pip" id="p1"></span>
+      <span class="pip" id="p2"></span>
+      <span class="pip" id="p3"></span>
+      <span class="pip" id="p4"></span>
+      <span class="pip" id="p5"></span>
+      <span class="pip" id="p6"></span>
+      <span class="pip" id="p7"></span>
+      <span class="pip" id="p8"></span>
+      <span class="pip" id="p9"></span>
+    </div>
+  </div>
+
+  <div class="value-display" id="valueDisplay"></div>
+
+  <button id="rollBtn" disabled>굴리기</button>
+
+  <div class="message" id="message"></div>
+
+  <script>
+    const dice = document.getElementById("dice");
+    const rollBtn = document.getElementById("rollBtn");
+    const dot = document.getElementById("dot");
+    const clientCount = document.getElementById("clientCount");
+    const valueDisplay = document.getElementById("valueDisplay");
+    const message = document.getElementById("message");
+
+    const pips = [
+      document.getElementById("p1"),
+      document.getElementById("p2"),
+      document.getElementById("p3"),
+      document.getElementById("p4"),
+      document.getElementById("p5"),
+      document.getElementById("p6"),
+      document.getElementById("p7"),
+      document.getElementById("p8"),
+      document.getElementById("p9"),
+    ];
+
+    // 주사위 면별 점 위치 (3x3 그리드 인덱스, 0-based)
+    const faces = {
+      1: [4],                       // 가운데
+      2: [2, 6],                    // 우상, 좌하
+      3: [2, 4, 6],                 // 우상, 가운데, 좌하
+      4: [0, 2, 6, 8],             // 네 모서리
+      5: [0, 2, 4, 6, 8],          // 네 모서리 + 가운데
+      6: [0, 2, 3, 5, 6, 8],       // 양쪽 세 줄
+    };
+
+    function showDice(value) {
+      const active = faces[value] || [];
+      pips.forEach((pip, i) => {
+        pip.classList.toggle("visible", active.includes(i));
+      });
+      valueDisplay.textContent = value;
+    }
+
+    function animateRoll(finalValue) {
+      rollBtn.disabled = true;
+      dice.classList.remove("rolling");
+      // reflow를 트리거하여 애니메이션 재시작
+      void dice.offsetWidth;
+      dice.classList.add("rolling");
+
+      // 애니메이션 중 랜덤 면 빠르게 표시
+      let count = 0;
+      const interval = setInterval(() => {
+        showDice(Math.floor(Math.random() * 6) + 1);
+        count++;
+        if (count >= 8) {
+          clearInterval(interval);
+          showDice(finalValue);
+          setTimeout(() => {
+            dice.classList.remove("rolling");
+            rollBtn.disabled = false;
+          }, 100);
+        }
+      }, 60);
+    }
+
+    // WebSocket 연결
+    let ws;
+    let reconnectTimer;
+
+    function connect() {
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${protocol}//${location.host}/ws`);
+
+      ws.onopen = () => {
+        dot.classList.add("connected");
+        rollBtn.disabled = false;
+        message.textContent = "";
+      };
+
+      ws.onmessage = (e) => {
+        const data = JSON.parse(e.data);
+
+        if (data.type === "init") {
+          showDice(data.value);
+          clientCount.textContent = `${data.clients}명 접속 중`;
+        }
+
+        if (data.type === "rolled") {
+          animateRoll(data.value);
+          clientCount.textContent = `${data.clients}명 접속 중`;
+        }
+
+        if (data.type === "clients") {
+          clientCount.textContent = `${data.clients}명 접속 중`;
+        }
+      };
+
+      ws.onclose = () => {
+        dot.classList.remove("connected");
+        rollBtn.disabled = true;
+        clientCount.textContent = "연결 끊김";
+        message.textContent = "재연결 시도 중...";
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, 2000);
+      };
+
+      ws.onerror = () => {
+        ws.close();
+      };
+    }
+
+    rollBtn.addEventListener("click", () => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "roll" }));
+      }
+    });
+
+    connect();
+  </script>
+</body>
+</html>
